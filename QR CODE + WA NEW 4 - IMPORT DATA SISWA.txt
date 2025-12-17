@@ -1,0 +1,1346 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pemindai Presensi QR Code dan Notifikasi WA</title>
+    <!-- Muat Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Gaya kustom untuk memastikan pemindai terpusat dan mudah dilihat */
+        .scanner-container {
+            width: 100%;
+            max-width: 400px; /* Batasi lebar agar fokus pada kamera */
+            margin: auto;
+            border-radius: 0.75rem; /* rounded-xl */
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba-0-0-0-0-05; /* shadow-xl */
+        }
+        /* Penyesuaian untuk elemen html5-qrcode */
+        #reader {
+            padding: 1rem;
+            background-color: #f3f4f6; /* bg-gray-100 */
+        }
+        /* Tambahkan font Inter */
+        body {
+            font-family: "Inter", sans-serif;
+        }
+        /* Gaya untuk QR Code */
+        #qr-container canvas {
+            display: block; /* Menghapus spasi di bawah elemen inline/canvas */
+        }
+    </style>
+    <!-- 
+        MUAT PUSTAKA QR CODE
+    -->
+    <!-- 1. Pustaka untuk PEMINDAIAN QR (html5-qrcode) -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <!-- 2. Pustaka untuk PEMBUATAN QR (QRious - Pengganti qrcode.js yang lebih stabil) -->
+    <script src="https://unpkg.com/qrious@4.0.2/dist/qrious.min.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8">
+
+    <div id="app" class="max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-2xl shadow-2xl">
+        <h1 class="text-3xl font-extrabold text-blue-800 mb-6 text-center">Pemindai Presensi Cepat + WA</h1>
+        <p class="text-center text-gray-600 mb-8">Pilih mode presensi Anda. Notifikasi WhatsApp akan otomatis dikirim setelah presensi berhasil.</p>
+
+        <!-- Area Pemilihan Mode (Mode Selection Area) -->
+        <div class="flex flex-col sm:flex-row gap-4 mb-8 justify-center">
+            <button id="btn-datang" onclick="handleScanRequest('DATANG')"
+                    class="flex-1 py-3 px-6 rounded-lg font-semibold transition duration-300 shadow-md transform hover:scale-105"
+                    aria-label="Tombol untuk Presensi Datang">
+                Presensi Datang
+            </button>
+            <button id="btn-pulang" onclick="handleScanRequest('PULANG')"
+                    class="flex-1 py-3 px-6 rounded-lg font-semibold transition duration-300 shadow-md transform hover:scale-105"
+                    aria-label="Tombol untuk Presensi Pulang">
+                Presensi Pulang
+            </button>
+        </div>
+
+        <!-- Area Status dan Kontrol Pemindai (Scanner Status and Control Area) -->
+        <div id="scanner-controls">
+            <div id="status-message" class="text-center p-3 mb-6 font-medium rounded-lg bg-yellow-100 text-yellow-800">
+                Memulai autentikasi Firebase...
+            </div>
+
+            <div class="flex justify-center mb-8">
+                <!-- Tombol Mulai Pemindaian BARU -->
+                <button id="btn-start-scan" onclick="startScanner()"
+                        class="py-3 px-8 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transition duration-300 hidden transform hover:scale-[1.02]"
+                        disabled>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 inline-block mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.218A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.218A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    Mulai Pemindaian Kamera
+                </button>
+            </div>
+
+            <!-- Area Pemindai -->
+            <div class="scanner-container mb-8 hidden" id="reader-container">
+                <div id="reader"></div>
+            </div>
+            
+            <!-- Hasil Pemindaian dan Tombol Hentikan -->
+            <div class="text-center mb-6">
+                <p id="scan-result" class="text-lg font-bold text-green-700 break-words hidden">Hasil: <span id="result-text" class="font-normal text-gray-800"></span></p>
+                <button id="btn-stop" onclick="stopScanner()"
+                        class="mt-4 py-2 px-6 bg-red-500 text-white rounded-lg font-medium shadow-lg hover:bg-red-600 transition duration-300 hidden">
+                    Hentikan Pemindaian
+                </button>
+            </div>
+        </div>
+        
+        <!-- Area Pengaturan Waktu (DESAIN BARU) -->
+        <h2 class="text-2xl font-bold text-gray-700 border-b-2 border-indigo-200 pb-3 mb-6 mt-10 flex items-center">
+             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37a1.724 1.724 0 002.572-1.065z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            Pengaturan Batas Waktu dan Sekolah
+        </h2>
+        
+        <div class="bg-indigo-50 p-6 rounded-2xl shadow-lg border border-indigo-200">
+            <h3 class="text-xl font-semibold mb-5 text-indigo-800 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Jadwal Sekolah
+            </h3>
+
+            <!-- Grid Kontrol Waktu -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                
+                <!-- Card Batas Datang -->
+                <div class="bg-white p-4 rounded-xl shadow-md border-t-4 border-green-500">
+                    <label for="setting-start-time" class="block text-sm font-bold text-gray-700 mb-1 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-green-500 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        Batas Tepat Waktu Datang
+                    </label>
+                    <input type="time" id="setting-start-time" class="p-3 border-2 border-gray-300 focus:border-green-500 focus:ring-green-500 rounded-lg w-full text-lg font-mono transition duration-200" value="07:30" required>
+                    <p class="text-xs text-gray-500 mt-2">Siswa yang presensi setelah waktu ini akan dicatat 'TERLAMBAT'.</p>
+                </div>
+
+                <!-- Card Batas Pulang -->
+                <div class="bg-white p-4 rounded-xl shadow-md border-t-4 border-red-500">
+                    <label for="setting-end-time" class="block text-sm font-bold text-gray-700 mb-1 flex items-center">
+                         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-500 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        Batas Waktu Pulang Default
+                    </label>
+                    <input type="time" id="setting-end-time" class="p-3 border-2 border-gray-300 focus:border-red-500 focus:ring-red-500 rounded-lg w-full text-lg font-mono transition duration-200" value="15:00" required>
+                    <p class="text-xs text-gray-500 mt-2">Siswa yang presensi sebelum waktu ini akan dicatat 'PULANG AWAL'.</p>
+                </div>
+            </div>
+
+            <!-- Pengaturan Nama Sekolah -->
+            <div class="bg-white p-4 rounded-xl shadow-md border-l-4 border-blue-500 mb-4">
+                <label for="setting-school-name" class="block text-sm font-bold text-gray-700 mb-1 flex items-center">
+                    <svg xmlns="http://www.w3.org/200d0/svg" class="h-5 w-5 text-blue-500 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path d="M12 14l9-5-9-5-9 5 9 5z" />
+                        <path d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14zm-4 6v-7.5l4-2.222" />
+                    </svg>
+                    Nama Sekolah (Untuk Notifikasi WA)
+                </label>
+                <input type="text" id="setting-school-name" class="p-3 border-2 border-gray-300 focus:border-blue-500 focus:ring-blue-500 rounded-lg w-full text-base transition duration-200" value="SMP NEGERI 2 TUTUYAN" required>
+                <p class="text-xs text-gray-500 mt-2">Nama ini akan muncul di bagian atas setiap pesan pemberitahuan WhatsApp.</p>
+            </div>
+            
+            <button onclick="saveSettings()" id="btn-save-settings"
+                    class="py-3 px-6 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:bg-indigo-700 transition duration-300 w-full transform hover:scale-[1.005]"
+                    disabled>
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4H9m2-4v8m.01-14v4" />
+                </svg>
+                Simpan Semua Pengaturan
+            </button>
+        </div>
+        <!-- END Area Pengaturan Waktu (DESAIN BARU) -->
+
+
+        <!-- Area Manajemen Data Siswa -->
+        <h2 class="text-xl font-bold text-gray-700 border-b pb-2 mb-4 mt-10">Manajemen Data Siswa</h2>
+        
+        <!-- Form Tambah Siswa -->
+        <div class="bg-gray-100 p-4 rounded-xl shadow-inner mb-6">
+            <h3 class="text-lg font-semibold mb-3 text-gray-700">Tambah Siswa Baru (Manual)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <input type="text" id="new-nisn" placeholder="NISN / ID Siswa" class="p-2 border rounded-lg md:col-span-1" required>
+                <input type="text" id="new-nama" placeholder="Nama Siswa" class="p-2 border rounded-lg md:col-span-1" required>
+                <input type="text" id="new-kelas" placeholder="Kelas (e.g., VII-A)" class="p-2 border rounded-lg md:col-span-1" required>
+                <input type="tel" id="new-no-wa" placeholder="No. WhatsApp (e.g., 62812xxxxxx)" class="p-2 border rounded-lg md:col-span-1" required>
+                <button onclick="addSiswa()" id="btn-add-siswa"
+                        class="py-2 px-4 bg-purple-600 text-white font-semibold rounded-lg shadow-md hover:bg-purple-700 transition duration-300"
+                        disabled>
+                    Simpan Data
+                </button>
+            </div>
+            <p class="text-sm text-gray-500 mt-2">Pastikan format No. WA dimulai dengan kode negara (cth: 62...).</p>
+        </div>
+
+        <!-- Bagian Import Data Siswa (BARU) -->
+        <div class="bg-blue-100 p-4 rounded-xl shadow-inner mb-6 border-l-4 border-blue-500">
+            <h3 class="text-lg font-semibold mb-3 text-blue-800 flex items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                Import Data Siswa (CSV)
+            </h3>
+            
+            <div class="flex flex-col sm:flex-row gap-4 items-stretch">
+                <!-- Tombol Download Template -->
+                <button onclick="downloadTemplate()"
+                        class="flex-1 py-2 px-4 bg-yellow-500 text-white font-semibold rounded-lg shadow-md hover:bg-yellow-600 transition duration-300 flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Download Template CSV
+                </button>
+
+                <!-- Input File & Tombol Import -->
+                <div class="flex-1 flex flex-col sm:flex-row gap-2">
+                    <input type="file" id="csv-file-input" accept=".csv" class="p-2 border rounded-lg w-full text-sm bg-white" required>
+                    <button onclick="importSiswa()" id="btn-import-siswa"
+                            class="py-2 px-4 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 transition duration-300 whitespace-nowrap"
+                            disabled>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                        </svg>
+                        Import Data
+                    </button>
+                </div>
+            </div>
+            <p class="text-xs text-gray-600 mt-2">File harus berformat CSV. Kolom yang diharapkan: NISN, Nama, Kelas, No. WA.</p>
+        </div>
+
+
+        <!-- Daftar Siswa Tersimpan -->
+        <h3 class="text-lg font-semibold mb-3 text-gray-700">Daftar Siswa (<span id="siswa-count">0</span>)</h3>
+        <div class="overflow-x-auto bg-white rounded-lg shadow-md">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">NISN / QR Code</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Kelas</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">No. WA</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="siswa-list-table-body" class="bg-white divide-y divide-gray-200">
+                    <!-- Data siswa akan diisi di sini -->
+                    <tr><td colspan="5" class="px-6 py-4 text-sm text-gray-500 text-center" id="siswa-loading-status">Menunggu data...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+
+        <!-- Log Presensi (Simulasi) -->
+        <h2 class="text-xl font-bold text-gray-700 border-b pb-2 mb-4 mt-8">Log Presensi (Simulasi)</h2>
+        <ul id="attendance-log" class="space-y-2">
+            <li class="text-gray-500 italic">Belum ada catatan presensi.</li>
+        </ul>
+
+    </div>
+    
+    <!-- Kotak Prompt/Notifikasi Global -->
+    <div id="prompt-box" class="fixed bottom-4 right-4 p-3 rounded-lg shadow-xl z-50 hidden transition duration-300"></div>
+
+    <!-- Modal Lihat QR Code -->
+    <div id="qr-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-sm transform transition duration-300 scale-100">
+            <h3 class="text-xl font-bold text-gray-800 mb-4 text-center">QR Code Siswa</h3>
+            <div id="qr-container" class="flex justify-center p-4 bg-gray-50 rounded-lg">
+                <!-- QR Code akan digambar di sini dalam elemen CANVAS -->
+            </div>
+            <p id="qr-nisn-display" class="text-center text-gray-600 mt-2 font-mono break-words"></p>
+            <button onclick="closeModals()" class="mt-6 w-full py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">Tutup</button>
+        </div>
+    </div>
+    
+    <!-- Modal Ubah Data Siswa -->
+    <div id="edit-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-lg transform transition duration-300 scale-100">
+            <h3 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2">Ubah Data Siswa</h3>
+            
+            <input type="hidden" id="edit-nisn-original">
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">NISN / ID Siswa (Tidak Dapat Diubah)</label>
+                    <input type="text" id="edit-nisn" class="p-2 border rounded-lg w-full bg-gray-100 cursor-not-allowed" readonly>
+                </div>
+                <div>
+                    <label for="edit-nama" class="block text-sm font-medium text-gray-700">Nama Siswa</label>
+                    <input type="text" id="edit-nama" class="p-2 border rounded-lg w-full" required>
+                </div>
+                <div>
+                    <label for="edit-kelas" class="block text-sm font-medium text-gray-700">Kelas</label>
+                    <input type="text" id="edit-kelas" class="p-2 border rounded-lg w-full" required>
+                </div>
+                <div>
+                    <label for="edit-no-wa" class="block text-sm font-medium text-gray-700">No. WhatsApp</label>
+                    <input type="tel" id="edit-no-wa" class="p-2 border rounded-lg w-full" required>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-3 mt-6">
+                <button onclick="closeModals()" class="py-2 px-4 bg-gray-300 text-gray-800 rounded-lg hover:bg-gray-400">Batal</button>
+                <button onclick="updateSiswa()" id="btn-update-siswa" class="py-2 px-4 bg-green-600 text-white rounded-lg hover:bg-green-700">Simpan Perubahan</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script type="module">
+        // --- Firebase Imports ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, query, setLogLevel, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Konfigurasi dan State Global ---
+        const config = {
+            fps: 10, // Frame per detik
+            qrbox: 250, // Ukuran kotak pemindaian (piksel)
+            disableFlip: false // Mengizinkan rotasi untuk perangkat tertentu
+        };
+
+        // State Global untuk Pengaturan Waktu
+        let appSettings = {
+            schoolStartTime: '07:30:00', // Batas waktu datang
+            schoolEndTime: '15:00:00', // Batas waktu pulang default
+            schoolName: 'SMP NEGERI 2 TUTUYAN'
+        }; 
+        // END KONSTANTA
+
+        let html5QrcodeScanner = null;
+        let isScanning = false;
+        let isClearing = false; // Status penguncian saat proses pembersihan sedang berjalan
+        let scanMode = null; // 'DATANG' atau 'PULANG'
+
+        // Firebase State
+        let app;
+        let auth;
+        let db;
+        let userId = null;
+        let isAuthReady = false;
+        let siswaList = []; // Student List State
+
+        const statusMessageEl = document.getElementById('status-message');
+        const scanResultEl = document.getElementById('scan-result');
+        const resultTextEl = document.getElementById('result-text');
+        const btnStopEl = document.getElementById('btn-stop');
+        const attendanceLogEl = document.getElementById('attendance-log');
+        const btnDatangEl = document.getElementById('btn-datang');
+        const btnPulangEl = document.getElementById('btn-pulang');
+        const btnStartScanEl = document.getElementById('btn-start-scan');
+        const readerContainerEl = document.getElementById('reader-container');
+        const btnAddSiswaEl = document.getElementById('btn-add-siswa');
+        const btnSaveSettingsEl = document.getElementById('btn-save-settings');
+        const btnImportSiswaEl = document.getElementById('btn-import-siswa'); // NEW
+
+        // Setting Elements
+        const settingStartTimeEl = document.getElementById('setting-start-time');
+        const settingEndTimeEl = document.getElementById('setting-end-time'); 
+        const settingSchoolNameEl = document.getElementById('setting-school-name');
+        
+        // Import Elements
+        const csvFileInputEl = document.getElementById('csv-file-input'); // NEW
+
+
+        // Global elements for modals
+        const qrModalEl = document.getElementById('qr-modal');
+        const qrContainerEl = document.getElementById('qr-container');
+        const qrNisnDisplayEl = document.getElementById('qr-nisn-display');
+
+        const editModalEl = document.getElementById('edit-modal');
+        const editNisnEl = document.getElementById('edit-nisn');
+        const editNisnOriginalEl = document.getElementById('edit-nisn-original');
+        const editNamaEl = document.getElementById('edit-nama');
+        const editKelasEl = document.getElementById('edit-kelas');
+        const editNoWaEl = document.getElementById('edit-no-wa');
+        
+        // Listener for CSV file input change to enable import button
+        csvFileInputEl.addEventListener('change', () => {
+            if (isAuthReady) {
+                btnImportSiswaEl.disabled = csvFileInputEl.files.length === 0;
+            }
+        });
+
+
+        /**
+         * Menampilkan pesan notifikasi sementara di pojok kanan bawah.
+         * @param {string} message - Pesan yang akan ditampilkan.
+         * @param {string} type - Tipe pesan ('info', 'success', 'error', 'wa-prompt').
+         * @param {number} duration - Durasi tampilan (ms).
+         */
+        function promptMessage(message, type = 'info', duration = 4000) {
+            const el = document.getElementById('prompt-box');
+            if (!el) return;
+
+            el.classList.remove('hidden');
+            el.innerHTML = message;
+
+            let bgColor = 'bg-yellow-100 text-yellow-800';
+            if (type === 'error') {
+                bgColor = 'bg-red-100 text-red-800';
+            } else if (type === 'success') {
+                bgColor = 'bg-green-100 text-green-800';
+            } else if (type === 'info') {
+                bgColor = 'bg-blue-100 text-blue-800';
+            } else if (type === 'wa-prompt') {
+                bgColor = 'bg-teal-100 text-teal-800';
+                duration = 8000; // Lebih lama untuk WA
+            }
+            
+            el.className = `fixed bottom-4 right-4 p-3 rounded-lg shadow-xl z-50 transition duration-300 ${bgColor}`;
+
+            clearTimeout(el.timer);
+            el.timer = setTimeout(() => {
+                el.classList.add('hidden');
+            }, duration);
+        }
+
+        /**
+         * Menutup semua modal yang terbuka.
+         */
+        window.closeModals = function() {
+            qrModalEl.classList.add('hidden');
+            editModalEl.classList.add('hidden');
+        }
+
+        /**
+         * Mendapatkan path koleksi Firestore untuk data siswa.
+         */
+        function getSiswaCollectionPath() {
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            if (!userId) {
+                console.error("User ID is not set. Cannot determine collection path.");
+                return null;
+            }
+            // Private path: /artifacts/{appId}/users/{userId}/siswa
+            return `artifacts/${appId}/users/${userId}/siswa`;
+        }
+
+        /**
+         * Mendapatkan path dokumen Firestore untuk pengaturan aplikasi.
+         */
+        function getSettingsDocPath() {
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            // Private path: /artifacts/{appId}/users/{userId}/settings/app_config
+            return `artifacts/${appId}/users/${userId}/settings/app_config`;
+        }
+
+
+        /**
+         * Menginisialisasi Firebase.
+         */
+        async function initializeFirebase() {
+            try {
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase configuration is missing.");
+                    statusMessageEl.innerHTML = `<strong class="text-red-800">ERROR:</strong> Konfigurasi Firebase hilang. Data siswa tidak dapat disimpan.`;
+                    return;
+                }
+                
+                // 1. Init App & Services
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('Debug'); // Enable logging
+
+                // 2. Auth
+                const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // 3. Auth State Change Listener
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                        console.log("Firebase Auth Ready. User ID:", userId);
+                        statusMessageEl.innerHTML = `<strong class="text-blue-800">SIAP:</strong> Autentikasi berhasil. Pilih mode presensi.`;
+                        btnStartScanEl.disabled = false;
+                        btnAddSiswaEl.disabled = false;
+                        btnSaveSettingsEl.disabled = false;
+                        btnImportSiswaEl.disabled = csvFileInputEl.files.length === 0; // Enable/Disable import button
+                        
+                        // Load data
+                        loadSettings(); 
+                        fetchSiswa(); 
+                    } else {
+                        userId = null;
+                        isAuthReady = false;
+                        btnStartScanEl.disabled = true;
+                        btnAddSiswaEl.disabled = true;
+                        btnSaveSettingsEl.disabled = false;
+                        btnImportSiswaEl.disabled = true;
+                        console.log("User logged out or anonymous sign-in failed.");
+                        statusMessageEl.innerHTML = `<strong class="text-red-800">ERROR:</strong> Gagal autentikasi Firebase.`;
+                    }
+                });
+
+            } catch (error) {
+                console.error("Error initializing Firebase:", error);
+                statusMessageEl.innerHTML = `<strong class="text-red-800">ERROR:</strong> Gagal menginisialisasi Firebase. Cek konsol.`;
+            }
+        }
+        
+        /**
+         * Memuat pengaturan aplikasi dari Firestore.
+         */
+        async function loadSettings() {
+            if (!isAuthReady || !userId) return;
+
+            const settingsPath = getSettingsDocPath();
+            if (!settingsPath) return;
+
+            try {
+                const docRef = doc(db, settingsPath);
+                const docSnap = await getDoc(docRef);
+
+                if (docSnap.exists()) {
+                    appSettings = { ...appSettings, ...docSnap.data() };
+                    console.log("Settings loaded:", appSettings);
+                    
+                    // Update UI with loaded settings
+                    settingStartTimeEl.value = appSettings.schoolStartTime.substring(0, 5); // 07:30:00 -> 07:30
+                    settingEndTimeEl.value = appSettings.schoolEndTime.substring(0, 5);
+                    settingSchoolNameEl.value = appSettings.schoolName;
+                    promptMessage("Pengaturan waktu berhasil dimuat.", 'success', 2000);
+                } else {
+                    console.log("No settings found, using defaults and saving.");
+                    await saveSettings(true); // Save defaults if not found
+                }
+            } catch (e) {
+                console.error("Error loading settings:", e);
+                promptMessage("Gagal memuat pengaturan waktu. Menggunakan nilai default.", 'error', 3000);
+            }
+        }
+
+        /**
+         * Menyimpan pengaturan aplikasi ke Firestore.
+         * @param {boolean} silent - Jika true, tidak menampilkan prompt.
+         */
+        window.saveSettings = async function(silent = false) {
+            if (!isAuthReady || !userId) {
+                if (!silent) promptMessage("Sistem belum siap. Mohon tunggu autentikasi.", 'error');
+                return;
+            }
+            
+            const newStartTime = settingStartTimeEl.value.trim(); // Format HH:MM
+            const newEndTime = settingEndTimeEl.value.trim(); // Format HH:MM
+            const newSchoolName = settingSchoolNameEl.value.trim();
+
+            if (!newStartTime || !newEndTime || !newSchoolName) {
+                if (!silent) promptMessage("Semua Batas waktu dan Nama Sekolah wajib diisi.", 'error');
+                return;
+            }
+
+            const settingsPath = getSettingsDocPath();
+            if (!settingsPath) return;
+
+            // Simpan dalam format HH:MM:SS (detik 00)
+            const updatedSettings = {
+                schoolStartTime: newStartTime + ':00', 
+                schoolEndTime: newEndTime + ':00', 
+                schoolName: newSchoolName,
+                updatedAt: new Date().toISOString()
+            };
+
+            try {
+                const docRef = doc(db, settingsPath);
+                await setDoc(docRef, updatedSettings, { merge: true });
+
+                // Update global state after saving
+                appSettings = updatedSettings;
+
+                if (!silent) {
+                    promptMessage("Pengaturan waktu presensi berhasil diperbarui.", 'success');
+                }
+                console.log("Settings saved:", appSettings);
+            } catch (e) {
+                console.error("Error saving settings: ", e);
+                if (!silent) promptMessage("Gagal menyimpan pengaturan waktu. Cek konsol.", 'error');
+            }
+        }
+
+        /**
+         * Mengambil data siswa secara real-time.
+         */
+        function fetchSiswa() {
+            if (!isAuthReady || !userId) return;
+
+            const path = getSiswaCollectionPath();
+            if (!path) return;
+
+            const siswaCol = collection(db, path);
+            const q = query(siswaCol); 
+
+            onSnapshot(q, (snapshot) => {
+                siswaList = [];
+                snapshot.forEach((doc) => {
+                    siswaList.push({ id: doc.id, ...doc.data() });
+                });
+                console.log("Siswa list updated:", siswaList.length, "records.");
+                renderSiswaList();
+            }, (error) => {
+                console.error("Error fetching siswa list:", error);
+                promptMessage("Gagal memuat data siswa. Cek konsol.", 'error');
+            });
+        }
+        
+        /**
+         * Menambahkan siswa baru ke Firestore.
+         */
+        window.addSiswa = async function() {
+            const nisnInput = document.getElementById('new-nisn');
+            const namaInput = document.getElementById('new-nama');
+            const kelasInput = document.getElementById('new-kelas');
+            const noWaInput = document.getElementById('new-no-wa');
+
+            const nisn = nisnInput.value.trim();
+            const nama = namaInput.value.trim();
+            const kelas = kelasInput.value.trim();
+            const noWa = noWaInput.value.trim();
+            const qrCode = nisn; // QR Code is based on NISN
+
+            if (!nisn || !nama || !kelas || !noWa) {
+                promptMessage("Semua kolom (NISN, Nama, Kelas, No WA) wajib diisi.", 'error');
+                return;
+            }
+
+            if (!isAuthReady || !userId) {
+                promptMessage("Sistem belum siap. Mohon tunggu autentikasi.", 'error');
+                return;
+            }
+            
+            const existingSiswa = siswaList.find(s => s.nisn === nisn);
+            if (existingSiswa) {
+                 promptMessage(`Siswa dengan NISN ${nisn} sudah terdaftar.`, 'error');
+                return;
+            }
+
+
+            try {
+                const path = getSiswaCollectionPath();
+                if (!path) return;
+                
+                const docRef = doc(db, path, nisn); // Use NISN as Document ID
+                await setDoc(docRef, {
+                    nisn: nisn,
+                    nama: nama,
+                    kelas: kelas,
+                    noWa: noWa,
+                    qrCode: qrCode,
+                    createdAt: new Date().toISOString()
+                });
+
+                nisnInput.value = '';
+                namaInput.value = '';
+                kelasInput.value = '';
+                noWaInput.value = '';
+                
+                promptMessage(`Siswa ${nama} berhasil ditambahkan!`, 'success');
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                promptMessage("Gagal menambahkan siswa. Cek konsol untuk detail.", 'error');
+            }
+        }
+        
+        /**
+         * Menghapus data siswa dari Firestore.
+         */
+        window.deleteSiswa = async function(nisn) {
+            if (!isAuthReady || !userId) {
+                promptMessage("Sistem belum siap. Mohon tunggu autentikasi.", 'error');
+                return;
+            }
+
+            promptMessage(`Menghapus data siswa NISN: ${nisn}...`, 'info', 1500);
+            
+            try {
+                const path = getSiswaCollectionPath();
+                if (!path) return;
+
+                await deleteDoc(doc(db, path, nisn));
+                promptMessage(`Siswa NISN ${nisn} berhasil dihapus.`, 'success');
+            } catch (e) {
+                console.error("Error deleting document: ", e);
+                promptMessage("Gagal menghapus siswa. Cek konsol untuk detail.", 'error');
+            }
+        }
+
+        /**
+         * Menampilkan Modal QR Code.
+         * Menggunakan pustaka QRious.
+         */
+        window.showQrCode = function(nisn) {
+            const student = siswaList.find(s => s.nisn === nisn);
+            if (!student) {
+                promptMessage(`Siswa dengan NISN ${nisn} tidak ditemukan.`, 'error');
+                return;
+            }
+            
+            // Pengecekan ketersediaan QRious library
+            if (typeof window.QRious === 'undefined') {
+                promptMessage("Pustaka QRious belum dimuat. Tidak dapat menampilkan QR.", 'error');
+                return;
+            }
+
+            // 1. Clear previous QR and prepare a new canvas element
+            qrContainerEl.innerHTML = '<canvas id="qrcode-canvas" class="w-full h-full"></canvas>';
+            
+            // 2. Set teks tampilan NISN
+            qrNisnDisplayEl.textContent = `Data QR: ${student.qrCode}`;
+
+            // 3. Generate QR Code using QRious
+            const canvasEl = document.getElementById('qrcode-canvas');
+            if (canvasEl) {
+                // eslint-disable-next-line no-undef
+                new window.QRious({
+                    element: canvasEl,
+                    value: student.qrCode, // Data yang akan dienkripsi dalam QR Code (NISN)
+                    size: 200,
+                    level: 'H', // Tingkat koreksi kesalahan tinggi
+                    background: 'white',
+                    foreground: 'black'
+                });
+            }
+            
+            // 4. Tampilkan Modal
+            qrModalEl.classList.remove('hidden');
+        }
+
+        /**
+         * Membuka Modal Ubah Data Siswa.
+         */
+        window.openEditModal = function(nisn) {
+            const student = siswaList.find(s => s.nisn === nisn);
+            if (!student) {
+                promptMessage(`Siswa dengan NISN ${nisn} tidak ditemukan.`, 'error');
+                return;
+            }
+
+            // Populate fields
+            editNisnOriginalEl.value = nisn; // Store original ID for reference
+            editNisnEl.value = student.nisn; // NISN is read-only in the form
+            editNamaEl.value = student.nama;
+            editKelasEl.value = student.kelas; // New field
+            editNoWaEl.value = student.noWa;
+
+            // Show Modal
+            editModalEl.classList.remove('hidden');
+        }
+
+        /**
+         * Menyimpan perubahan data siswa ke Firestore.
+         */
+        window.updateSiswa = async function() {
+            const nisn = editNisnOriginalEl.value; // Get the original NISN (document ID)
+            const nama = editNamaEl.value.trim();
+            const kelas = editKelasEl.value.trim();
+            const noWa = editNoWaEl.value.trim();
+
+            if (!nama || !kelas || !noWa) {
+                promptMessage("Nama, Kelas, dan No WA wajib diisi.", 'error');
+                return;
+            }
+
+            if (!isAuthReady || !userId) {
+                promptMessage("Sistem belum siap. Mohon tunggu autentikasi.", 'error');
+                return;
+            }
+
+            try {
+                const path = getSiswaCollectionPath();
+                if (!path) return;
+                
+                const docRef = doc(db, path, nisn); 
+                
+                // Update only the changeable fields
+                await setDoc(docRef, {
+                    nama: nama,
+                    kelas: kelas,
+                    noWa: noWa,
+                }, { merge: true }); // Use merge: true to only update specified fields
+
+                closeModals();
+                promptMessage(`Data siswa NISN ${nisn} berhasil diubah.`, 'success');
+            } catch (e) {
+                console.error("Error updating document: ", e);
+                promptMessage("Gagal mengubah data siswa. Cek konsol untuk detail.", 'error');
+            }
+        }
+        
+        /**
+         * Membuat dan mendownload file CSV template.
+         */
+        window.downloadTemplate = function() {
+            const csvContent = "NISN,Nama Siswa,Kelas,No. WhatsApp (cth: 62812xxxxxx)\n" +
+                               "1234567890,Budi Santoso,VII-A,6281234567890\n" +
+                               "1234567891,Citra Dewi,VIII-B,6281234567891";
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            
+            if (link.download !== undefined) { 
+                const url = URL.createObjectURL(blob);
+                link.setAttribute("href", url);
+                link.setAttribute("download", "template_data_siswa.csv");
+                link.style.visibility = 'hidden';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                promptMessage("Template CSV berhasil didownload.", 'success');
+            } else {
+                promptMessage("Browser Anda tidak mendukung download otomatis.", 'error');
+            }
+        }
+        
+        /**
+         * Membaca dan memproses file CSV untuk import data siswa.
+         */
+        window.importSiswa = function() {
+            if (!isAuthReady || !userId) {
+                promptMessage("Sistem belum siap. Mohon tunggu autentikasi.", 'error');
+                return;
+            }
+            
+            const file = csvFileInputEl.files[0];
+            if (!file) {
+                promptMessage("Pilih file CSV untuk diimport.", 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                const text = e.target.result;
+                const rows = text.split('\n').filter(row => row.trim() !== '');
+                
+                if (rows.length <= 1) {
+                    promptMessage("File CSV kosong atau hanya berisi header.", 'error');
+                    return;
+                }
+                
+                // Asumsi urutan kolom: NISN, Nama Siswa, Kelas, No. WhatsApp
+                const header = rows[0].trim().split(',').map(h => h.trim().toLowerCase());
+                const dataRows = rows.slice(1);
+                
+                const expectedHeaders = ['nisn', 'nama siswa', 'kelas', 'no. whatsapp (cth: 62812xxxxxx)'];
+                
+                // Validasi Header Sederhana (Hanya jumlah kolom)
+                if (header.length < 4) {
+                    promptMessage("Format CSV tidak valid. Minimal 4 kolom (NISN, Nama, Kelas, No. WA) diperlukan.", 'error', 6000);
+                    return;
+                }
+                
+                let successCount = 0;
+                let failCount = 0;
+                let overwriteCount = 0;
+                const path = getSiswaCollectionPath();
+                const bulkWrites = []; // Untuk operasi batch (walaupun setDoc akan dilakukan satu per satu)
+
+                promptMessage(`Memulai proses import ${dataRows.length} baris data...`, 'info', 5000);
+                btnImportSiswaEl.disabled = true;
+
+                for (let i = 0; i < dataRows.length; i++) {
+                    const row = dataRows[i];
+                    const columns = row.trim().split(',');
+                    
+                    // Pastikan 4 kolom data utama ada
+                    if (columns.length < 4) {
+                         failCount++;
+                         console.warn(`Baris ${i + 2} diabaikan: data tidak lengkap.`, row);
+                         continue;
+                    }
+                    
+                    const nisn = columns[0].trim();
+                    const nama = columns[1].trim();
+                    const kelas = columns[2].trim();
+                    const noWa = columns[3].trim();
+                    
+                    if (!nisn || !nama || !kelas || !noWa) {
+                         failCount++;
+                         console.warn(`Baris ${i + 2} diabaikan: NISN, Nama, Kelas, atau No. WA kosong.`, row);
+                         continue;
+                    }
+                    
+                    // Cek apakah NISN sudah ada (overwrite atau notifikasi)
+                    const isExisting = siswaList.some(s => s.nisn === nisn);
+                    if (isExisting) {
+                        overwriteCount++;
+                    }
+
+                    try {
+                        const docRef = doc(db, path, nisn); 
+                        // Menggunakan setDoc dengan NISN sebagai ID dokumen (membuat baru atau menimpa/overwrite)
+                        await setDoc(docRef, {
+                            nisn: nisn,
+                            nama: nama,
+                            kelas: kelas,
+                            noWa: noWa,
+                            qrCode: nisn,
+                            updatedAt: new Date().toISOString(),
+                            ...(isExisting ? {} : { createdAt: new Date().toISOString() }) // Keep original createdAt if updating
+                        });
+                        successCount++;
+                    } catch (e) {
+                        failCount++;
+                        console.error(`Gagal menyimpan baris ${i + 2} (${nisn}):`, e);
+                    }
+                }
+                
+                // Reset input file
+                csvFileInputEl.value = '';
+                btnImportSiswaEl.disabled = true;
+
+                const total = successCount + failCount;
+                if (total > 0) {
+                    let finalMessage = `Import Selesai: Berhasil ${successCount} data (termasuk ${overwriteCount} update). Gagal ${failCount} data.`;
+                    if (failCount > 0) {
+                         promptMessage(finalMessage, 'error', 8000);
+                    } else {
+                         promptMessage(finalMessage, 'success', 5000);
+                    }
+                } else {
+                    promptMessage("Tidak ada data siswa yang valid ditemukan dalam file.", 'error', 4000);
+                }
+                
+            };
+
+            reader.onerror = function() {
+                promptMessage("Gagal membaca file.", 'error');
+            };
+
+            reader.readAsText(file);
+        }
+
+        /**
+         * Memperbarui tabel daftar siswa.
+         */
+        function renderSiswaList() {
+            const tableBody = document.getElementById('siswa-list-table-body');
+            const siswaCountEl = document.getElementById('siswa-count');
+            
+            siswaCountEl.textContent = siswaList.length;
+
+            tableBody.innerHTML = ''; // Clear existing rows
+
+            if (siswaList.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="5" class="px-6 py-4 text-sm text-gray-500 text-center">Belum ada data siswa yang tersimpan.</td></tr>`;
+            } else {
+                // Sort by NISN (client-side)
+                siswaList.sort((a, b) => a.nisn.localeCompare(b.nisn));
+
+                siswaList.forEach(siswa => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${siswa.nisn}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${siswa.nama}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${siswa.kelas}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${siswa.noWa}</td>
+                        <!-- UI TOMBOL AKSI: Menggunakan ikon dan gaya ringkas -->
+                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-1 flex justify-end">
+                            <!-- Ubah -->
+                            <button onclick="openEditModal('${siswa.nisn}')" title="Ubah Data Siswa" class="text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 p-2 rounded-full transition duration-150 transform hover:scale-110 shadow-sm">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                </svg>
+                            </button>
+                            <!-- Lihat QR Code (Menggunakan NISN sebagai data QR) -->
+                            <button onclick="showQrCode('${siswa.nisn}')" title="Tampilkan QR Code" class="text-purple-600 hover:text-purple-700 bg-purple-50 hover:bg-purple-100 p-2 rounded-full transition duration-150 transform hover:scale-110 shadow-sm">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                                </svg>
+                            </button>
+                            <!-- Hapus -->
+                            <button onclick="deleteSiswa('${siswa.nisn}')" title="Hapus Siswa" class="text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 p-2 rounded-full transition duration-150 transform hover:scale-110 shadow-sm">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </td>
+                    `;
+                    tableBody.appendChild(row);
+                });
+            }
+        }
+
+        /**
+         * Mengatur ulang state pemindai dan UI secara konsisten.
+         * HANYA mengatur ulang state non-teknis dan UI. Instance scanner di-null-kan di stopScanner().
+         * @param {string} message - Pesan status yang akan ditampilkan.
+         */
+        function resetScannerStateAndUI(message) {
+            isScanning = false; 
+            // html5QrcodeScanner = null; // TIDAK DILAKUKAN DI SINI. HARUS DI stopScanner().finally()
+            
+            statusMessageEl.className = 'text-center p-3 mb-6 font-medium rounded-lg bg-yellow-100 text-yellow-800';
+            statusMessageEl.innerHTML = message;
+            
+            updateButtonUI();
+        }
+
+
+        /**
+         * Memperbarui UI tombol berdasarkan mode pemindaian aktif.
+         */
+        function updateButtonUI() {
+            // Reset semua kelas dasar
+            const baseClass = 'flex-1 py-3 px-6 rounded-lg font-semibold transition duration-300 shadow-md transform hover:scale-105 ';
+
+            btnDatangEl.className = baseClass + 'bg-blue-500 text-white';
+            btnPulangEl.className = baseClass + 'bg-blue-500 text-white';
+            
+            // Atur tombol Start Scan dan Reader Container (Area Pemindai)
+            btnStartScanEl.classList.add('hidden');
+            
+            if (isScanning) {
+                // Mode Pemindaian AKTIF
+                btnDatangEl.disabled = true;
+                btnPulangEl.disabled = true;
+                
+                btnStopEl.classList.remove('hidden');
+                readerContainerEl.classList.remove('hidden'); // Tampilkan area pemindai
+                
+                if (scanMode === 'DATANG') {
+                    btnDatangEl.className = baseClass + 'font-bold bg-blue-700 text-white ring-4 ring-blue-300 scale-100';
+                } else if (scanMode === 'PULANG') {
+                    btnPulangEl.className = baseClass + 'font-bold bg-blue-700 text-white ring-4 ring-blue-300 scale-100';
+                }
+            } else if (scanMode) {
+                // Mode dipilih, tapi pemindaian belum dimulai (Siap untuk klik Mulai Scan)
+                // Disabling prevents re-selection while one mode is active
+                btnDatangEl.disabled = false; // Membolehkan ganti mode
+                btnPulangEl.disabled = false; // Membolehkan ganti mode
+
+                if (isAuthReady) {
+                    btnStartScanEl.classList.remove('hidden');
+                }
+                
+                btnStopEl.classList.add('hidden');
+                readerContainerEl.classList.add('hidden'); // Sembunyikan jika belum mulai
+
+                if (scanMode === 'DATANG') {
+                    btnDatangEl.className = baseClass + 'font-bold bg-blue-600 text-white ring-2 ring-blue-300';
+                } else if (scanMode === 'PULANG') {
+                    btnPulangEl.className = baseClass + 'font-bold bg-blue-600 text-white ring-2 ring-blue-300';
+                }
+
+            } else {
+                // Tidak ada mode yang dipilih, idle
+                btnDatangEl.disabled = false;
+                btnPulangEl.disabled = false;
+                btnStopEl.classList.add('hidden');
+                btnStartScanEl.classList.add('hidden');
+                readerContainerEl.classList.add('hidden'); // Sembunyikan saat idle
+                if (isAuthReady) {
+                    statusMessageEl.innerHTML = `Pilih 'Presensi Datang' atau 'Presensi Pulang' untuk memulai.`;
+                }
+            }
+        }
+
+
+        /**
+         * Hanya mengatur mode pemindaian dan memperbarui UI untuk menampilkan tombol "Mulai Pemindaian".
+         */
+        window.handleScanRequest = function(mode) {
+            if (!isAuthReady) {
+                promptMessage("Sistem belum terautentikasi. Mohon tunggu sebentar.", 'error');
+                return;
+            }
+            
+            // Hentikan pemindai yang sedang berjalan jika ada. Menggunakan .finally() untuk menjamin UI update.
+            stopScanner().finally(() => {
+                scanMode = mode;
+                scanResultEl.classList.add('hidden'); // Sembunyikan hasil lama
+                // Set pesan status setelah mode dipilih dan pemindai dihentikan
+                statusMessageEl.innerHTML = `Mode <strong>Presensi ${mode}</strong> dipilih. Klik tombol di bawah untuk meminta akses kamera.`;
+                updateButtonUI();
+            });
+        }
+
+
+        /**
+         * Memulai Pemindai dan meminta izin kamera. Dipicu oleh tombol "Mulai Pemindaian Kamera".
+         */
+        window.startScanner = function() {
+            if (isScanning || !scanMode || !isAuthReady || isClearing) return;
+
+            statusMessageEl.className = 'text-center p-3 mb-6 font-medium rounded-lg bg-blue-100 text-blue-800';
+            statusMessageEl.innerHTML = `Memulai pemindaian untuk <strong>Presensi ${scanMode}</strong>... Izinkan akses kamera.`;
+            
+            btnStartScanEl.disabled = true; // Nonaktifkan saat sedang memproses
+            
+            // PERBAIKAN: Pastikan container terlihat sebelum html5QrcodeScanner.start()
+            readerContainerEl.classList.remove('hidden'); 
+
+            // Inisialisasi Html5QrcodeScanner jika belum ada
+            if (!html5QrcodeScanner) {
+                // FIX: Access Html5Qrcode via window object for module compatibility
+                // eslint-disable-next-line no-undef
+                html5QrcodeScanner = new window.Html5Qrcode("reader");
+            }
+
+            html5QrcodeScanner.start(
+                { facingMode: "environment" }, // Gunakan kamera belakang jika tersedia
+                config,
+                onScanSuccess,
+                (errorMessage) => {
+                    // Penanganan kesalahan (misalnya: tidak ada QR ditemukan di bingkai)
+                    // console.log("QR Scan Error: ", errorMessage); // Matikan log ini agar konsol bersih
+                }
+            )
+            .then(() => {
+                isScanning = true;
+                statusMessageEl.className = 'text-center p-3 mb-6 font-medium rounded-lg bg-green-100 text-green-800';
+                statusMessageEl.innerHTML = `Pemindaian <strong>Presensi ${scanMode}</strong> Aktif. Arahkan kamera ke QR Code.`;
+                btnStartScanEl.disabled = false;
+                updateButtonUI();
+            })
+            .catch(err => {
+                // Kesalahan saat memulai (misalnya: izin kamera ditolak)
+                console.error("Gagal memulai pemindai. Pastikan izin kamera diberikan.", err);
+                statusMessageEl.className = 'text-center p-3 mb-6 font-medium rounded-lg bg-red-100 text-red-800';
+                statusMessageEl.innerHTML = `<strong>Gagal Akses Kamera:</strong> Mohon berikan izin kamera untuk memulai presensi.`;
+                isScanning = false;
+                btnStartScanEl.disabled = false;
+                
+                // Sembunyikan container lagi jika gagal
+                readerContainerEl.classList.add('hidden'); 
+                
+                updateButtonUI();
+            });
+        }
+
+        /**
+         * Menghentikan Pemindai. (PERBAIKAN KRITIS UNTUK RACE CONDITION)
+         */
+        window.stopScanner = function() {
+            // 1. Cek Lock: Jika sedang dalam proses pembersihan, abaikan panggilan.
+            if (isClearing) {
+                console.warn("LOCK AKTIF: Percobaan menghentikan scanner diabaikan karena proses pembersihan sedang berlangsung.");
+                return Promise.resolve();
+            }
+            
+            isClearing = true; // Kunci segera untuk mencegah panggilan tumpang tindih
+            console.log("LOCK AKTIF: Memulai proses clear scanner...");
+            
+            const currentScanner = html5QrcodeScanner;
+            
+            // 2. Pemeriksaan kondisi: Apakah ada instance scanner yang perlu dibersihkan?
+            if (currentScanner) {
+                 // Nonaktifkan tombol segera untuk UX
+                btnStopEl.disabled = true;
+                // Set state to stopping immediately
+                isScanning = false; 
+                
+                return currentScanner.clear()
+                    .then(() => {
+                        console.log("Scanner cleared successfully.");
+                    })
+                    .catch(err => {
+                        // Log kesalahan, termasuk error race condition yang sedang diperbaiki
+                        if (err.message && err.message.includes('Cannot clear while scan is ongoing')) {
+                            console.error("Gagal menghentikan pemindai karena race condition (Perbaikan Aktif):", err.message);
+                            promptMessage("Terdeteksi upaya pembersihan ganda. Pemindai direset.", 'error', 3000);
+                        } else {
+                            // Log error kritis, tapi lanjutkan cleanup state
+                            console.error("Gagal menghentikan pemindai:", err);
+                        }
+                    })
+                    .finally(() => {
+                        html5QrcodeScanner = null; // Pastikan instance dibersihkan HANYA DI SINI
+                        isClearing = false; // Lepaskan kunci
+                        console.log("LOCK RELEASED: Proses clear selesai. State direset.");
+                        resetScannerStateAndUI(`Pemindaian dihentikan. Pilih mode presensi untuk memulai.`);
+                        btnStopEl.disabled = false;
+                    });
+            } else {
+                 // 3. Keadaan aman: Tidak ada scanner yang aktif.
+                 isClearing = false; 
+                 console.log("LOCK RELEASED: Scanner instance null, state direset.");
+                 resetScannerStateAndUI(`Pemindaian sudah tidak aktif. Pilih mode presensi.`);
+                 return Promise.resolve();
+            }
+        }
+
+
+        /**
+         * Fungsi yang dipanggil ketika QR Code berhasil dipindai.
+         */
+        function onScanSuccess(decodedText) {
+            // 1. Find the student
+            const student = siswaList.find(s => s.qrCode === decodedText);
+
+            if (!student) {
+                stopScanner(); // Stop scan even on failure
+                statusMessageEl.className = 'text-center p-3 mb-6 font-bold rounded-lg bg-red-100 text-red-800';
+                statusMessageEl.innerHTML = `❌ QR Code **${decodedText}** tidak terdaftar. Pemindaian dihentikan.`;
+                return;
+            }
+            
+            // 2. Proceed with successful log
+            // PENTING: Panggil stopScanner() dan TUNGGU Promise-nya selesai sebelum lanjut mencatat log
+            stopScanner().then(() => {
+                resultTextEl.textContent = `NISN: ${student.nisn}, Nama: ${student.nama}`;
+                scanResultEl.classList.remove('hidden');
+
+                // Log presensi (simulasi) dan kirim WA
+                logAttendance(decodedText, student); 
+                
+                // Perbarui pesan status
+                statusMessageEl.className = 'text-center p-3 mb-6 font-bold rounded-lg bg-lime-100 text-lime-800';
+                statusMessageEl.innerHTML = `✅ Presensi <strong>${scanMode}</strong> berhasil dicatat untuk ${student.nama}! Notifikasi WA akan dikirim.`;
+            });
+        }
+        
+        /**
+         * Mengirim notifikasi WhatsApp menggunakan tautan wa.me.
+         * @param {Object} student - Objek data siswa.
+         * @param {string} mode - 'DATANG' atau 'PULANG'.
+         * @param {string} status - 'TERLAMBAT', 'TEPAT WAKTU', 'PULANG AWAL', atau 'PULANG TEPAT WAKTU'.
+         * @param {string} time - Waktu presensi (e.g., 07:35).
+         */
+        function sendWhatsAppNotification(student, mode, status, time) {
+            const SCHOOL_NAME = appSettings.schoolName;
+            const SCHOOL_START_TIME = appSettings.schoolStartTime.substring(0, 5); // Ambil hanya HH:MM
+            const SCHOOL_END_TIME = appSettings.schoolEndTime.substring(0, 5); // Ambil hanya HH:MM
+            
+            let message = '';
+            
+            // Mengambil nama siswa dan kelas. Nama siswa DIBOLD di pesan WA
+            const namaSiswa = student.nama;
+            const kelasSiswa = student.kelas;
+            const noWa = student.noWa;
+
+            // Template pesan WhatsApp sesuai permintaan pengguna:
+            if (mode === 'DATANG') {
+                if (status === 'TERLAMBAT') {
+                    // TEMPLATE 2: SISWA TERLAMBAT
+                    message = `INFO PRESENSI SISWA\n${SCHOOL_NAME}\n\nYth. Bapak/Ibu Orang Tua/Wali dari *${namaSiswa}* (Kelas ${kelasSiswa}),\n\nKami informasikan bahwa ananda *${namaSiswa}* telah berhasil melakukan presensi *DATANG* di sekolah hari ini.\n\n  Waktu Kedatangan: *${time} WITA*\n  Status: *TERLAMBAT*\n\nMohon perhatian Bapak/Ibu untuk memastikan ananda dapat berangkat lebih awal agar tidak terlambat. Sekolah dimulai pukul ${SCHOOL_START_TIME} WITA.\n\nTerima kasih atas perhatian dan kerja samanya.`;
+                } else if (status === 'TEPAT WAKTU') {
+                    // TEMPLATE 1: SISWA DATANG TEPAT WAKTU
+                    message = `INFO PRESENSI SISWA\n${SCHOOL_NAME}\n\nYth. Bapak/Ibu Orang Tua/Wali dari *${namaSiswa}* (Kelas ${kelasSiswa}),\n\nKami informasikan bahwa ananda *${namaSiswa}* telah berhasil melakukan presensi *DATANG* di sekolah hari ini.\n\n  Waktu Kedatangan: *${time} WITA*\n  Status: *TEPAT WAKTU*\n\nKami sangat mengapresiasi kedisiplinan ananda *${namaSiswa}* dalam menaati jadwal sekolah.\n\nTerima kasih atas perhatian dan kerja samanya.`;
+                }
+            } else if (mode === 'PULANG') {
+                if (status === 'PULANG AWAL') {
+                    // TEMPLATE BARU: SISWA PULANG AWAL
+                    message = `INFO PRESENSI SISWA\n${SCHOOL_NAME}\n\nYth. Bapak/Ibu Orang Tua/Wali dari *${namaSiswa}* (Kelas ${kelasSiswa}),\n\nKami informasikan bahwa ananda *${namaSiswa}* telah berhasil melakukan presensi *PULANG* dari sekolah hari ini.\n\n  Waktu Kepulangan: *${time} WITA*\n  Status: *PULANG AWAL*\n\n*Catatan Penting:* Waktu presensi pulang tercatat sebelum batas waktu pulang sekolah (${SCHOOL_END_TIME} WITA). Mohon konfirmasi alasan ananda pulang lebih awal.\n\nTerima kasih atas perhatiannya.`;
+                } else if (status === 'PULANG TEPAT WAKTU') {
+                    // TEMPLATE STANDAR PULANG
+                    message = `INFO PRESENSI SISWA\n${SCHOOL_NAME}\n\nYth. Bapak/Ibu Orang Tua/Wali dari *${namaSiswa}* (Kelas ${kelasSiswa}),\n\nKami informasikan bahwa ananda *${namaSiswa}* telah berhasil melakukan presensi *PULANG* dari sekolah hari ini.\n\n  Waktu Kepulangan: *${time} WITA*\n  Status: *PULANG TEPAT WAKTU*\n\nMohon dipastikan ananda *${namaSiswa}* tiba di rumah dengan selamat.\n\nTerima kasih atas perhatiannya.`;
+                }
+            }
+
+            // Hapus semua spasi di awal/akhir baris dan encode URL
+            const encodedMessage = encodeURIComponent(message.trim());
+            const waLink = `https://wa.me/${noWa}?text=${encodedMessage}`;
+            
+            // Buka tautan di tab baru (membutuhkan konfirmasi pengguna untuk mengirim)
+            window.open(waLink, '_blank');
+            promptMessage(`Tautan WhatsApp API dibuka di tab baru untuk ${namaSiswa}. Silakan tekan tombol kirim di sana.`, 'wa-prompt');
+        }
+
+        /**
+         * Mencatat presensi dan memicu notifikasi WA.
+         */
+        function logAttendance(qrData, student) {
+            const now = new Date();
+            // Hanya HH:MM
+            const time = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); 
+            // End Hanya HH:MM
+            const date = now.toLocaleDateString('id-ID');
+            let status = '';
+            
+            // Ambil waktu mulai & pulang sekolah dari pengaturan
+            const schoolStartTimeStr = appSettings.schoolStartTime;
+            const schoolEndTimeStr = appSettings.schoolEndTime; 
+
+            // 1. Tentukan Status dan kirim WA
+            if (scanMode === 'DATANG') {
+                const [startHour, startMinute] = schoolStartTimeStr.split(':').map(Number);
+                const schoolStartTime = new Date();
+                // Set waktu mulai sekolah hari ini
+                schoolStartTime.setHours(startHour, startMinute, 0, 0);
+
+                if (now.getTime() > schoolStartTime.getTime()) {
+                    status = 'TERLAMBAT';
+                } else {
+                    status = 'TEPAT WAKTU';
+                }
+                sendWhatsAppNotification(student, 'DATANG', status, time);
+
+            } else if (scanMode === 'PULANG') {
+                const [endHour, endMinute] = schoolEndTimeStr.split(':').map(Number);
+                const schoolEndTime = new Date();
+                // Set waktu pulang sekolah hari ini
+                schoolEndTime.setHours(endHour, endMinute, 0, 0);
+
+                if (now.getTime() < schoolEndTime.getTime()) {
+                    status = 'PULANG AWAL'; // STATUS BARU
+                } else {
+                    status = 'PULANG TEPAT WAKTU'; // STATUS BARU
+                }
+                sendWhatsAppNotification(student, 'PULANG', status, time);
+            }
+            
+            // 2. Catat Log Presensi (Simulasi)
+            const logItem = document.createElement('li');
+            
+            let statusBadgeClass = 'bg-gray-200 text-gray-800';
+            if (status === 'TEPAT WAKTU' || status === 'PULANG TEPAT WAKTU') statusBadgeClass = 'bg-green-200 text-green-700';
+            if (status === 'TERLAMBAT' || status === 'PULANG AWAL') statusBadgeClass = 'bg-red-200 text-red-700';
+
+            const modeText = `<span class="text-sm font-semibold inline-block py-1 px-2 uppercase rounded ${statusBadgeClass}">${scanMode} (${status})</span>`;
+
+            const detailMessage = `
+                <div class="flex justify-between items-center p-3 border-l-4 ${statusBadgeClass.includes('green') || statusBadgeClass.includes('blue') ? 'border-green-500' : 'border-red-500'} bg-gray-50 rounded-lg shadow-sm">
+                    <div>
+                        ${modeText}
+                        <div class="text-gray-900 font-medium">(${student.nisn}) ${student.nama} (Kelas ${student.kelas})</div>
+                        <!-- Tampilkan waktu hanya HH:MM -->
+                        <div class="text-xs text-gray-500">${date} pada ${time} WITA | No WA: ${student.noWa}</div>
+                    </div>
+                    <a href="https://wa.me/${student.noWa}" target="_blank" class="text-teal-600 hover:text-teal-800 text-xs font-semibold">
+                        Kirim WA Ulang
+                    </a>
+                </div>
+            `;
+            
+            logItem.innerHTML = detailMessage;
+
+            // Hapus pesan "Belum ada catatan" jika ada
+            if (attendanceLogEl.querySelector('li.italic')) {
+                attendanceLogEl.innerHTML = '';
+            }
+            
+            attendanceLogEl.prepend(logItem); // Tambahkan ke atas daftar
+        }
+
+        // Mulai inisialisasi Firebase dan UI saat DOM siap
+        document.addEventListener('DOMContentLoaded', () => { 
+            initializeFirebase(); 
+            updateButtonUI(); 
+            
+            // Set input waktu ke nilai default (HH:MM) saat load
+            settingStartTimeEl.value = appSettings.schoolStartTime.substring(0, 5);
+            settingEndTimeEl.value = appSettings.schoolEndTime.substring(0, 5); 
+            settingSchoolNameEl.value = appSettings.schoolName;
+        });
+    </script>
+</body>
+</html>
